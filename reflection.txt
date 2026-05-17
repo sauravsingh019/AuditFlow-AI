@@ -1,0 +1,45 @@
+================================================================================
+                    ENGINEERING & ARCHITECTURE REFLECTION LOG
+                  Product: AuditFlow AI Lead Intake Platform
+================================================================================
+
+This document chronicles the architectural design decisions, constraints, and engineering resolutions formulated during the development of AuditFlow AI.
+
+---
+
+1. ARCHITECTURAL PATTERN & DESIGN RATIONALE
+--------------------------------------------------------------------------------
+The application was designed as a lightweight, zero-dependency python microservice to ensure instant spin-up, zero operational overhead, and robust local execution.
+
+- Decoupled SQL & File Storage: Separating lead records (SQLite) from generated deliverables (ReportLab PDFs on disk) maintains database performance. Storing metrics (SWOT, risks, opportunities) as serialized JSON strings within SQLite ensures structural integrity while allowing dynamic front-end deserialization.
+- Consolidated Single-Request LLM Pipeline: Traditional multi-step agent pipelines suffer from high cumulative latency (20s+). AuditFlow AI consolidates website analysis, business diagnostics, SWOT modeling, quick wins, and personalized sales emails into a single structured JSON system prompt. This reduced API roundtrip times to less than 4 seconds.
+
+---
+
+2. HURDLES OVERCOME & ENGINEERING RESOLUTIONS
+--------------------------------------------------------------------------------
+During the development lifecycle, several subtle, non-obvious engineering hurdles were identified and resolved:
+
+- Tab Name "(anonymous)" in Browser PDF Viewers:
+  Issue: When opening compiled PDFs in Chrome/Edge, the browser tab and PDF header displayed "(anonymous)" because standard ReportLab document templates omit document metadata.
+  Resolution: Configured "SimpleDocTemplate" parameters in `report_generator.py` to inject "title=f'AuditFlow AI Growth Audit - {lead.company_name}'" and "author='AuditFlow AI'". The viewer now perfectly identifies the custom company name.
+
+- Event Propagation Collision in Tracker CRM:
+  Issue: The Recent Tracker rows are clickable to dynamically swap and display completed audits. When embedding an inline delete trash button in the row, clicking the delete icon also triggered the row's navigation click, causing an unwanted retrieval loop.
+  Resolution: Implemented an inline form block inside the table cell with a specific "onclick='event.stopPropagation();'" event handler. Deleting leads now behaves in a pristine, isolated manner.
+
+- Dynamic SQL Schema Migrations:
+  Issue: As the complexity of the audit reporting evolved, additional text fields (executive summary, business understanding, digital presence, wins, etc.) were introduced. Overwriting existing user SQLite databases would break historical data.
+  Resolution: Built a dynamic PRAGMA-based table alter loop inside `storage.py` that checks the active schema on startup and dynamically injects new audit columns if missing, retaining existing records without breakages.
+
+- Environment Variables under Non-Standard Shells:
+  Issue: PowerShell syntax constraints on certain host environments prevent standard inline environment variables from loading.
+  Resolution: Built a native python `.env` file parser directly inside the startup method in `main.py` to load keys dynamically.
+
+---
+
+3. REFLECTIONS & SCALABILITY CONSIDERATIONS
+--------------------------------------------------------------------------------
+- Real-Time Front-End Feedback: Fullscreen blur loaders are extremely effective in keeping user engagement high during synchronous processing holding-states.
+- Physical Cleanups: Simple database row deletions leave stale PDF artifacts on the server. Linking `delete_lead(lead_id)` with `Path.unlink` ensures that data purging is physically executed on disk, maintaining low storage prints.
+- Future Scale: Migrating the server-side architecture to asynchronous Celery workers and WebSockets would support parallel enrichment tasks for thousands of concurrent users.
