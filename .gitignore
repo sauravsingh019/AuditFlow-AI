@@ -4,3 +4,4 @@ generated_reports/
 outbox/
 leads.db
 lead_log.csv
+.env
